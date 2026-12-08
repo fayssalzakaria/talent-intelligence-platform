@@ -28,6 +28,110 @@ petit échantillon, pas des résultats de production.
   départage pas.
 - **Certifications : 0.** Aucune mission n'en exigeait.
 
+### 1 bis. Évaluation élargie : 64 CV × 12 missions Data / IA, LLM-juge
+
+**Protocole**
+- Données : 64 CV et 12 missions fictifs, spécialisés Data / IA, soit 768 couples.
+- Cas difficiles ajoutés volontairement :
+  - un cloud différent ;
+  - une certification « A ou B obligatoire » ;
+  - une surqualification ou une sous-qualification ;
+  - une reconversion ;
+  - une liste de mots-clés sans expérience démontrée.
+- Annotation : un **LLM-juge** note chaque couple à l'aveugle (0 = non pertinent, 1 = partiel, 2 = pertinent),
+  avant tout calcul de score.
+- Scores : code de la plateforme inchangé (extraction par règles, Qwen3 sur GPU).
+
+| Classement | nDCG@5 | Pertinent vs partiel (AUC) | 1er candidat pertinent |
+|---|---|---|---|
+| **Score hybride (produit)** | **0,965** | **0,910** | **12 / 12** |
+| Sémantique seule | 0,943 | 0,840 | 12 / 12 |
+| Compétences seules | 0,921 | 0,866 | 11 / 12 |
+| Classement appris par paires (mission exclue) | 0,964 | 0,909 | 12 / 12 |
+
+**Ce que montre cette évaluation**
+- **Sur des profils proches, les critères explicites font la différence** : 0,910 contre 0,840 pour la
+  sémantique seule. C'est l'inverse du jeu de 30 CV généralistes, donc l'avantage dépend des données.
+- **La formule est au plafond.** Un modèle appris sur les mêmes quatre composantes atteint le même niveau (0,909).
+  Il retrouve presque les mêmes poids : 0,72 / 0,66 / 0,22 / 0,07, contre 0,71 / 0,62 / 0,27 / 0,18 pour
+  la formule (poids ramenés à la même échelle). Pour progresser, il faut de nouveaux signaux, pas un modèle plus complexe.
+- **Deux défauts d'extraction mis au jour, puis corrigés** :
+  - une certification « A ou B obligatoire » était ignorée ;
+  - des projets universitaires étaient comptés comme expérience professionnelle.
+
+**Nouveaux signaux testés sur des données jamais vues**
+- **Signaux ajoutés** aux quatre composantes du produit :
+  - compétences souhaitées ;
+  - similarité des intitulés ;
+  - compétences prouvées par l'expérience ;
+  - surqualification.
+- **Protocole** : le modèle a été entraîné, puis son code figé. Un jeu de test neuf a ensuite été créé et annoté :
+  41 CV et 8 missions, de métiers absents de l'entraînement.
+- **Résultat** : en validation croisée, les nouveaux signaux semblaient aider (nDCG@5 de 0,979 contre 0,965).
+  **Sur le jeu neuf, le gain disparaît** : 0,980 contre 0,986 pour la formule.
+- **Conclusion** : la formule explicable est conservée. Pour départager les modèles, il faut des avis humains
+  réels, pas plus de critères.
+
+**Limites**
+- Annotation par un LLM, pas par des recruteurs humains.
+- Données synthétiques, générées par le même modèle que le juge : les résultats sont probablement optimistes.
+- Les AUC globales (≈ 0,99) ne sont pas informatives : la plupart des couples non pertinents relèvent d'un autre
+  métier et sont faciles à écarter.
+
+### 1 ter. Données réelles : 48 offres × 950 profils (Djinni Recruitment Dataset)
+
+**Protocole**
+- **Données** : offres et profils **réels et anonymisés** d'une plateforme d'emploi IT, publiés sous licence MIT
+  (Djinni Recruitment Dataset, UNLP 2024). Les familles retenues sont Data Science, Data Engineer et Data Analyst,
+  plus des profils voisins pour créer de vrais cas difficiles.
+- **Annotation** : 1 865 couples notés de 0 à 3 par un **LLM-juge** dans le rôle d'un recruteur, à l'aveugle, selon
+  une grille écrite à l'avance. Les couples sont choisis par *pooling* : les meilleurs de cinq classements
+  différents, plus des tirages au hasard.
+- **Fiabilité** : un second juge indépendant a ré-annoté 313 couples. Kappa pondéré : **0,895**.
+- **Contre le surapprentissage** :
+  - découpage figé **par offre** : 30 offres de développement et 18 offres de test ;
+  - hyperparamètres choisis par validation croisée imbriquée ;
+  - règle de décision écrite avant le test ;
+  - test lancé **une seule fois**, avec l'empreinte du code vérifiée.
+
+| Test : 18 offres jamais vues | nDCG@10 | Précision@5 | AUC pertinent |
+|---|---|---|---|
+| Score hybride actuel (formule fixe) | 0,655 | 0,70 | 0,833 |
+| Sémantique seule | 0,611 | 0,60 | 0,738 |
+| **Modèle linéaire appris, 10 signaux** | **0,802** | **0,82** | **0,901** |
+
+**Lecture**
+- **+0,147 de nDCG@10** sur des offres jamais vues, avec un IC à 95 % de [0,079 ; 0,215] : le gain est net.
+- **Ni sur- ni sous-apprentissage.**
+  - Modèle linéaire : l'écart entre entraînement et validation n'est que de 0,01.
+  - Arbres boostés : ils surapprennent légèrement (écart de 0,05) sans faire mieux, donc ils sont écartés.
+  - Linéaire sur les 3 seules composantes du produit : il plafonne à 0,74. Il manque des signaux, pas des données.
+- **Ce qui compte sur de vraies offres** :
+  - l'expérience minimale ;
+  - la similarité des intitulés ;
+  - le niveau d'anglais demandé.
+
+  La pondération fixe 40/35/15/10 les sous-estime.
+- Le modèle reste **explicable** : c'est une somme pondérée de 10 signaux lisibles.
+- **Plafond** : le second juge, utilisé comme classement, obtient 0,911. Le modèle en atteint 88 %.
+
+**Intégration dans l'édition locale.**
+- L'application ne garde que les signaux présents dans ses fiches : sémantique, expérience, intitulé, compétences
+  et couverture.
+- Les poids appris remplacent 40/35/15/10. Les certifications gardent leur poids métier de 10 %, faute d'exemples.
+- Les similarités sont étalonnées par modèle d'embeddings, pour que les poids restent valables sur GPU (Qwen3)
+  comme sur CPU (e5-small).
+
+Résultats en nDCG@10 :
+- sur GPU (Qwen3), en validation croisée imbriquée : **0,754 contre 0,676** pour la formule ;
+- sur CPU (e5-small), sur un test vierge : **0,706 contre 0,639**, soit +0,067 avec un IC à 95 % de [0,016 ; 0,123].
+
+**Limites** :
+- Annotations par un LLM, pas par des recruteurs humains. Les deux juges sont des instances du même modèle.
+- Mesures calculées dans le vivier annoté.
+- Compétences extraites par un dictionnaire Data / IA propre à ce banc d'essai.
+- Données d'un seul marché (Ukraine, 2020–2023).
+
 ## 2. Le choix du modèle d'embeddings
 
 Trois modèles open source ont été comparés pour l'édition locale, sur les 30 CV et 9 missions fictifs. Mesures du
@@ -112,7 +216,7 @@ Ces projections servent uniquement à l'**affichage** : elles n'influencent pas 
 
 ## 5. Qualité logicielle
 
-**92 tests automatisés** sur l'édition locale :
+**101 tests automatisés** sur l'édition locale :
 - unitaires ;
 - intégration sur une vraie base PostgreSQL ;
 - tests de l'interface Streamlit.
