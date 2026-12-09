@@ -1,7 +1,13 @@
 # Évaluation
 
-Toutes les mesures portent sur un **jeu fictif de 30 CV et 9 missions**. Ce sont des ordres de grandeur sur un
-petit échantillon, pas des résultats de production.
+La section 1 suit l'histoire du score dans l'ordre :
+- **Modèle 1**, la formule à poids métier 40/35/15/10, contrôlée sur un jeu fictif de 30 CV (1), puis sur des jeux
+  synthétiques Data / IA (1 bis) ;
+- **Modèle 2**, des poids appris sur données réelles, Djinni (1 ter) ;
+- leur **suivi dans MLflow** (1 quater).
+
+Les sections 2 à 5 portent sur le jeu fictif de 30 CV et 9 missions. Ce sont des ordres de grandeur sur un petit
+échantillon, pas des résultats de production.
 
 ## 1. Le score de matching face au jugement humain
 
@@ -132,6 +138,33 @@ Résultats en nDCG@10 :
 - Compétences extraites par un dictionnaire Data / IA propre à ce banc d'essai.
 - Données d'un seul marché (Ukraine, 2020–2023).
 
+### 1 quater. Suivi des modèles dans MLflow
+
+- **Serveur** : MLflow 3 en local, dans un conteneur Docker facultatif (base SQLite et artefacts dans un volume).
+  Il ne reçoit que des paramètres, des mesures et des poids, jamais de CV.
+- **Expérience `talent-score`** : un run parent par modèle, un run enfant par évaluation.
+  - Modèle 1 : jeu synthétique Data / IA, jeu synthétique neuf, données réelles Djinni (référence).
+  - Références sans apprentissage : sémantique seule, BM25, compétences seules.
+  - Modèle 2 :
+    - l'essai écarté sur données synthétiques ;
+    - les trois modèles du banc Djinni, avec leurs hyperparamètres, l'écart entraînement / validation et la courbe
+      d'apprentissage ;
+    - la version produit.
+
+  Chaque run porte la source de ses résultats et son empreinte SHA-256.
+- **Registre `talent-score-matching`** : le score est enregistré comme un modèle MLflow (pyfunc), avec la même
+  renormalisation des critères inconnus que l'application.
+  - Version 1 : Modèle 1, alias `historique`.
+  - Version 2 : Modèle 2, alias `production`. Ses poids sont vérifiés identiques à ceux du code avant
+    l'enregistrement.
+  - Le modèle rechargé depuis le registre redonne exactement le score de l'application.
+- **Honnêteté du protocole** : le suivi a été ajouté après les évaluations. L'historique est relu dans les rapports
+  figés. Le test Djinni n'a pas été relancé, et l'empreinte du script figé est revérifiée avant toute reprise.
+- **Modèles suivants** : chaque nouveau modèle devient un run, puis une version 3, 4… du registre. L'alias
+  `production` ne bouge qu'après un test sur des offres jamais vues.
+
+![Registre MLflow](../media/screenshots/11-mlflow-registre.png)
+
 ## 2. Le choix du modèle d'embeddings
 
 Trois modèles open source ont été comparés pour l'édition locale, sur les 30 CV et 9 missions fictifs. Mesures du
@@ -216,7 +249,7 @@ Ces projections servent uniquement à l'**affichage** : elles n'influencent pas 
 
 ## 5. Qualité logicielle
 
-**101 tests automatisés** sur l'édition locale :
+**103 tests automatisés** sur l'édition locale :
 - unitaires ;
 - intégration sur une vraie base PostgreSQL ;
 - tests de l'interface Streamlit.

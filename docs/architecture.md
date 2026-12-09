@@ -32,6 +32,9 @@ flowchart TB
   - e5-small sur CPU.
 
   Changer de modèle déclenche le recalcul des vecteurs concernés, et lui seul.
+- **Suivi des modèles (facultatif).** Un quatrième conteneur, `mlflow`, démarre à la demande. Il est publié
+  sur 127.0.0.1 et placé sur son propre réseau, sans accès à la base. Il garde les runs d'évaluation du score et le
+  registre de ses versions : version 1 = formule à poids métier, version 2 = poids appris, alias `production`.
 - **Deux modes de confidentialité.**
   - **Local** : aucun appel externe. L'extraction se fait par règles et l'assistant est désactivé.
   - **LLM assisté** : fonctionnalités activables une à une. Les coordonnées sont masquées avant envoi.

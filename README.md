@@ -17,7 +17,7 @@ Le projet existe en **deux éditions** :
 
 ## 🎬 Démonstration
 
-▶️ **[Vidéo de démonstration (32 s)](media/demo.mp4)** : édition locale, **8 offres et 201 profils réels anonymisés**
+▶️ **[Vidéo de démonstration (2 min 11)](media/demo.mp4)** : édition locale, **8 offres et 201 profils réels anonymisés**
 (Djinni Recruitment Dataset, licence MIT), classés par le score aux poids appris.
 
 ▶️ [Vidéo précédente (1 min 38)](media/demo-v1-jeu-fictif.mp4) : jeu fictif de 30 CV, avec l'assistant IA et les dossiers
@@ -88,22 +88,79 @@ flowchart LR
 | **Embeddings** | `text-embedding-3-large` | Modèles open source locaux : Qwen3-Embedding-0.6B sur GPU, e5-small sur CPU |
 | **Recherche documentaire** | Foundry File Search / Vector Store | Recherche vectorielle pgvector |
 | **Confidentialité** | Données dans le tenant Azure | Mode **100 % local** possible : aucun appel externe |
+| **Suivi des modèles** | Intégration MLflow du modèle concurrent écrite, non exécutée (aucun avis réel) | Serveur MLflow local : runs d'évaluation et registre des versions du score |
 
 Détails : [docs/architecture.md](docs/architecture.md).
 
-## Résultats mesurés
+## Le modèle de score : du premier au second, et leur suivi
+
+### Modèle 1 · une formule à poids métier (stage)
+
+Le premier score est une somme pondérée fixée par expertise métier : **40 % compétences obligatoires, 35 %
+similarité sémantique, 15 % expérience, 10 % certifications**. C'est toujours le score de l'édition Cloud.
+Il a été contrôlé trois fois, sans jamais pouvoir être départagé :
+
+| Contrôle | Résultat |
+|---|---|
+| Accord avec des avis 👍 / 👎 (31 avis d'un seul évaluateur, jeu fictif) | **AUC 0,895** ; un modèle appris concurrent fait 0,859 : pas mieux |
+| Jeu Data / IA synthétique : 64 CV × 12 missions, 768 couples annotés par un LLM-juge | 1er candidat pertinent pour **12 missions sur 12**, nDCG@5 **0,965** ; un modèle appris atteint le même plafond |
+| De nouveaux signaux, testés sur un jeu synthétique neuf | Gain apparent en validation croisée (0,979 contre 0,965) qui **disparaît** sur données neuves (0,980 contre 0,986) : surapprentissage détecté, signaux écartés |
+
+Conclusion : ces données étaient trop faciles pour dire si les poids étaient les bons. Il fallait de vraies données.
+
+### Modèle 2 · des poids appris sur données réelles (édition locale)
+
+- **Données** : 48 offres × 950 profils IT réels anonymisés (Djinni, licence MIT), 1 865 couples annotés à l'aveugle par
+  un LLM-juge (accord entre deux juges : κ = 0,90).
+- **Protocole** : classement par paires, validation croisée imbriquée groupée par offre, règle de décision écrite
+  avant le test, code figé par empreinte, test lancé une seule fois.
+
+| Sur 18 offres jamais vues (nDCG@10) | Résultat |
+|---|---|
+| Modèle 1 (formule 40/35/15/10) | 0,655 |
+| **Modèle 2, banc (10 signaux, linéaire)** | **0,802** : +0,147, IC à 95 % [0,08 ; 0,22] ; écart entraînement / validation 0,01, **pas de surapprentissage** |
+| Arbres boostés (contrôle) | 0,774 : surapprennent (écart 0,05) sans faire mieux, écartés |
+| **Modèle 2, version produit** (5 signaux que l'application calcule) | +0,067 sur un test vierge, avec l'autre modèle d'embeddings |
+
+Nouveaux poids du produit : **sémantique 30 %, expérience 26 %, intitulé du poste 16 %, compétences 9 %, couverture 9 %,
+certifications 10 %**. Sur de vraies offres, l'expérience et l'adéquation au métier comptent bien plus que la liste
+des compétences.
+
+### Le suivi des modèles dans MLflow
+
+Les deux modèles et toutes leurs évaluations sont tracés dans un **serveur MLflow local** (conteneur Docker) :
+un run par modèle et par jeu de données, avec paramètres, métriques, courbes d'apprentissage, source et empreinte
+des résultats. Le **registre** versionne le score livré : version 1 = Modèle 1 (alias `historique`),
+version 2 = Modèle 2 (alias `production`, celle qu'applique l'application). Les modèles suivants s'y ajouteront
+comme version 3, 4…
+
+| Registre des versions du score | Run du modèle retenu |
+|---|---|
+| ![Registre MLflow](media/screenshots/11-mlflow-registre.png) | ![Run MLflow](media/screenshots/12-mlflow-run.png) |
+
+> Le suivi a été mis en place après les évaluations : l'historique y est repris depuis les rapports de résultats
+> figés, sans relancer le test, pour ne pas fausser le protocole.
+
+**Dans l'application, une page « Modèles ML »** lit MLflow en lecture seule :
+- la version du score en production et **la vérification qu'elle a exactement les poids appliqués** ;
+- les poids du Modèle 1 face au Modèle 2 ;
+- le registre des versions ;
+- la comparaison de tous les modèles sur les offres jamais vues, avec intervalles de confiance ;
+- le diagnostic de sur- et sous-apprentissage, avec la courbe d'apprentissage ;
+- les contrôles du Modèle 1.
+
+| Score en production et poids des deux modèles | Comparaison et diagnostic |
+|---|---|
+| ![Page Modèles ML](media/screenshots/13-modeles-ml.png) | ![Comparaison des modèles](media/screenshots/14-modeles-ml-comparaison.png) |
+
+### Autres mesures
 
 | Mesure | Résultat |
 |---|---|
-| **Données réelles** : 48 offres × 950 profils IT anonymisés (Djinni, licence MIT), 1 865 couples annotés à l'aveugle par un LLM-juge (accord entre deux juges : κ = 0,90) | Classement appris : **nDCG@10 de 0,655 à 0,802 sur 18 offres jamais vues** (+0,147, IC à 95 % [0,08 ; 0,22]). Validation croisée imbriquée, écart entraînement / validation de 0,01 : **pas de surapprentissage**. Version intégrée au produit (5 signaux) : +0,067 sur un test vierge avec l'autre modèle d'embeddings. |
-| Évaluation Data / IA : 64 CV × 12 missions synthétiques, 768 couples annotés par un LLM-juge | **Le 1er candidat proposé est pertinent pour 12 missions sur 12**, nDCG@5 de **0,965**. Entre profils du même métier, le score hybride sépare les pertinents des partiels mieux que la recherche sémantique seule (**AUC 0,91 contre 0,84**). |
-| Diagnostic sur données synthétiques | Un modèle appris y atteint le même plafond que la formule : ces données, trop faciles, ne permettaient pas de départager. C'est ce qui a motivé l'évaluation sur données réelles. |
-| Accord du score (formule 40/35/15/10) avec des avis humains | **AUC 0,895**, soit environ 9 paires sur 10 bien ordonnées (31 avis d'un seul évaluateur, jeu fictif) |
-| Modèle d'apprentissage concurrent | AUC 0,859 : **ne fait pas mieux**, le score explicable est conservé |
 | Stabilité du clustering (ARI) | **0,66** en local, 0,61 sur le Cloud |
 | Choix du modèle d'embeddings | 3 modèles open source comparés : **Qwen3** retenu sur GPU (AUC 0,95 sur les paires de compétences), **e5-small** sur CPU (100× plus rapide sans GPU) |
 | Coût d'une question à l'assistant | **≈ 0,01 à 0,02 $** |
-| Tests automatisés (édition locale) | **101** : unitaires, intégration PostgreSQL et interface |
+| Tests automatisés (édition locale) | **103** : unitaires, intégration PostgreSQL et interface |
 
 Méthode et limites : [docs/evaluation.md](docs/evaluation.md).
 
@@ -129,7 +186,7 @@ Détails : [docs/choix-techniques.md](docs/choix-techniques.md).
 ## Stack
 
 `Python` · `Streamlit` · `PostgreSQL` · `pgvector` · `Docker` · `Databricks` · `Delta Lake` · `Azure AI Foundry` ·
-`sentence-transformers` · `PyTorch` · `scikit-learn` · `Plotly` · `pytest`
+`sentence-transformers` · `PyTorch` · `scikit-learn` · `MLflow` · `Plotly` · `pytest`
 
 ## Données
 
@@ -138,6 +195,8 @@ Détails : [docs/choix-techniques.md](docs/choix-techniques.md).
   n'ont pas de nom : ils sont affichés « Profil Djinni Cxxxx ». L'application les traite en mode 100 % local ; seule
   l'annotation du banc d'évaluation a été faite par un LLM-juge.
 - **Captures 04, 08 à 10 et vidéo précédente** : jeu **fictif** de 30 CV et 9 missions générés pour les tests.
+- **Captures 11 à 14** : interface MLflow et page « Modèles ML » ; elles ne contiennent que des paramètres, des
+  mesures et des poids, aucun CV.
 - Aucun CV de personne identifiable n'apparaît dans ce dépôt.
 
 ## Auteur
