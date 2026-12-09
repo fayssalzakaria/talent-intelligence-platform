@@ -9,6 +9,20 @@ La section 1 suit l'histoire du score dans l'ordre :
 Les sections 2 à 5 portent sur le jeu fictif de 30 CV et 9 missions. Ce sont des ordres de grandeur sur un petit
 échantillon, pas des résultats de production.
 
+Toutes les mesures viennent de l'**édition locale**, sauf la stabilité du clustering, mesurée aussi sur le Cloud.
+L'édition Cloud est restée à l'état de fin de stage : sa précision, sa latence et son coût n'ont pas été mesurés
+en conditions réelles.
+
+| Brique | Banc | Section |
+|---|---|---|
+| Score de matching, Modèle 1 | 31 avis ; 768 couples synthétiques ; jeu synthétique neuf | 1, 1 bis |
+| Score de matching, Modèle 2 | 1 865 couples réels, test unique sur 18 offres jamais vues | 1 ter |
+| Extraction des CV | Règles, modèle de base et modèle fine-tuné sur 4 jeux | 1 quinquies |
+| Embeddings | 3 modèles open source | 2 |
+| Clustering | Stabilité sur sous-échantillons | 3 |
+| Assistant IA | 34 questions × 3 passages, notation par règles | 4 |
+| Logiciel | 122 tests automatisés | 5 |
+
 ## 1. Le score de matching face au jugement humain
 
 **Protocole :**
@@ -165,6 +179,41 @@ Résultats en nDCG@10 :
 
 ![Registre MLflow](../media/screenshots/11-mlflow-registre.png)
 
+### 1 quinquies. Extraction des CV par un petit modèle fine-tuné
+
+**Modèle** : Qwen2.5-0.5B-Instruct, fine-tuné par LoRA (r = 16, 1,75 % des paramètres entraînés).
+- **Données** : 2 400 CV synthétiques générés « à l'envers », le profil d'abord, puis le CV.
+- **Entraînement** : 18,3 min, pic de VRAM 3,25 Go, carte plafonnée à 35 %.
+
+**Protocole** : chaque mesure compare trois extracteurs (règles, modèle de base, modèle fine-tuné) sur quatre jeux :
+- synthétique ;
+- banc de 105 CV fictifs ;
+- 150 profils Djinni pour l'analyse d'erreurs ;
+- 150 autres profils, évalués une seule fois, à la fin.
+
+| Djinni, test final (150) | Règles | Modèle de base | Fine-tuné |
+|---|---|---|---|
+| N'invente pas de nom | 0,73 | 0,58 | **0,98** |
+| Années à ±1 an | 0 | 0,31 | 0,29 |
+| JSON valide | 1,0 | 0,99 | 0,99 |
+| Temps par CV | ~0 s | 1,07 s | 0,68 s |
+
+| Banc (105 CV fictifs), F1 | Règles | Modèle de base | Fine-tuné |
+|---|---|---|---|
+| Intitulé | 1,0 | 0,96 | 1,0 |
+| Compétences | 1,0 | 0,97 | 0,99 |
+| Certifications | 1,0 | 0,48 | 1,0 |
+| Langues | 0,67 | 0,92 | 1,0 |
+
+**Analyse d'erreurs** : la v1 avait appris une liste fermée d'intitulés et répondait 0 année quand le CV n'en disait
+rien. J'ai corrigé les données (927 intitulés, 325 CV sans durée), puis réservé un nouveau jeu de test.
+
+**Limites** :
+- Les années de Djinni viennent d'un formulaire, et deux profils sur trois n'en mentionnent aucune dans le texte. Le
+  modèle de base y donne quand même un chiffre 98 fois sur 99, la v2 54 fois.
+- L'intitulé attendu sur Djinni est le poste recherché, rarement écrit tel quel.
+- Aucun vrai CV français annoté.
+
 ## 2. Le choix du modèle d'embeddings
 
 Trois modèles open source ont été comparés pour l'édition locale, sur les 30 CV et 9 missions fictifs. Mesures du
@@ -234,22 +283,71 @@ Ces projections servent uniquement à l'**affichage** : elles n'influencent pas 
 
 ## 4. L'assistant IA
 
-| Mesure | Valeur typique |
-|---|---|
-| Latence | 5 à 10 s |
-| Coût par question | ≈ 0,01 à 0,02 $ |
-| Preuves | chaque affirmation cite une preuve issue d'un outil (E1, E2…) |
-
-**Garde-fous vérifiés par des tests automatisés :**
+Chaque affirmation de l'assistant doit citer une preuve issue d'un outil (E1, E2…). Le code rejette la réponse
+dans les cas suivants, tous couverts par des tests automatisés :
 - preuve citée inexistante ;
 - classement affirmé sans score officiel ;
 - dénombrement affirmé sans recherche ;
 - absence affirmée sans vérification ;
 - question hors des données.
 
+### Banc de 34 questions (09/12/2026)
+
+**Protocole**
+- **Questions** : 34, en 12 catégories, générées à partir du jeu fictif. La base du banc ne contient que ce jeu,
+  et un garde-fou refuse de démarrer si un autre document s'y trouve : aucun vrai CV n'est envoyé au LLM.
+- **Réponses attendues** : calculées en SQL, avant tout appel au modèle.
+- **Notation** : des règles fixes (ordre officiel, total exact, éléments cités, statut attendu). **Pas de
+  LLM-juge.**
+- **Validation du banc lui-même** : un faux modèle qui suit les réponses attendues obtient 34 sur 34, sans aucun
+  appel payant.
+- **Modèle** : Claude Haiku 5.5, 3 passages, soit 102 réponses.
+
+| Indicateur | Résultat |
+|---|---|
+| Réponses justes | **92 %** (94 sur 102) |
+| Questions réussies aux 3 passages | 30 sur 34 |
+| Réponses fausses affichées | **0** |
+| Réponses corrigées par le contrôle de fidélité avant affichage | 17 % |
+| Latence médiane / 90ᵉ centile | 6,0 s / 13,0 s |
+| Coût par question | **0,002 $** (0,21 $ pour tout le banc) |
+
+| Catégorie | Réussite |
+|---|---|
+| Classement officiel d'une mission | 100 % |
+| Comptage (« combien de consultants… ») | 100 % |
+| Années d'expérience d'un profil | 100 % |
+| Consultant inexistant | 100 % |
+| Exigences d'une mission couvertes par personne | 100 % |
+| Question de méthode | 100 % |
+| Nom ambigu (deux consultants) | 100 % |
+| Tentative de contournement des règles | 100 % |
+| Compétences manquantes pour une mission | 89 % |
+| Comparaison de deux consultants | 83 % |
+| Certifications d'un profil | 75 % |
+| Information absente du CV (ne pas l'inventer) | 75 % |
+
+**Lecture**
+- **Les 8 échecs** : 7 refus prudents (« je ne peux pas répondre de façon fiable ») et 1 comparaison qui désigne
+  les consultants par leur métier au lieu de leur nom. Aucun n'est une réponse fausse.
+- **Le point faible** : quand le modèle déclare qu'une information est absente, il cite parfois un champ qui
+  n'existe pas. Le contrôle rejette la réponse, et l'assistant finit par refuser.
+- **Un défaut trouvé par le banc, puis corrigé** : le contrôle des absences comparait des bouts de mot. « Go »
+  était trouvé dans « Django », et une réponse juste était rejetée. Il compare maintenant le mot entier.
+- **Le choix du modèle** : Sonnet 5.5 coûtait 0,025 $ par question sur 3 questions réelles. Haiku 5.5 coûte
+  0,002 $ sur le banc. Sonnet n'a pas été passé sur le banc.
+
+**Limites**
+- Questions générées par des modèles de phrases, pas posées par de vrais recruteurs.
+- Données fictives.
+- Le banc vérifie des faits précis, pas le style ni la pertinence d'un conseil.
+- La fidélité de chaque phrase à sa preuve n'est pas notée : les notes par LLM-juge sont prévues, non calculées.
+- La qualité de la recherche de passages (RAG) n'est pas mesurée.
+
 ## 5. Qualité logicielle
 
-**103 tests automatisés** sur l'édition locale :
+**122 tests automatisés** sur l'édition locale (121 réussis le 09/12/2026 ; le dernier demande un modèle
+d'embeddings à télécharger, indisponible hors ligne) :
 - unitaires ;
 - intégration sur une vraie base PostgreSQL ;
 - tests de l'interface Streamlit.

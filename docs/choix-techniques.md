@@ -27,15 +27,16 @@ couvre « tests automatisés ») corrigent les écarts de vocabulaire, sans rien
 
 | Usage | Garde-fou |
 |---|---|
-| Extraction des CV | Sortie structurée (schéma JSON), retour automatique aux règles locales en cas d'échec, cache par empreinte du texte |
+| Extraction des CV | Sortie structurée (schéma JSON), nom, compétences et certifications rattachés au texte, retour automatique aux règles locales en cas d'échec, cache par empreinte du texte |
 | Assistant | Le LLM n'a accès qu'à des outils en lecture. Chaque affirmation doit citer une preuve, sinon la réponse est rejetée. |
 | Dossiers de compétences | Toute compétence, tout terme ou tout chiffre absent du CV fait **rejeter en bloc** la version du LLM. La version locale fidèle est alors utilisée. |
 | Coûts | Budget mensuel, plafond de jetons par opération, coût enregistré pour chaque appel |
 
 ## Confidentialité
 
-- **Mode local** : aucun appel externe. Extraction par règles et embeddings open source sur la machine.
-- **Mode assisté** : chaque fonctionnalité LLM s'active séparément. Noms et coordonnées sont masqués avant envoi.
+- **Mode local** : aucun appel externe. Extraction par un petit modèle fine-tuné (Qwen2.5-0.5B + LoRA, 1 Go de VRAM) ou par règles, et embeddings open source, sur la machine.
+- **Mode assisté** : chaque fonctionnalité LLM s'active séparément. Coordonnées masquées et noms pseudonymisés avant envoi : chaque nom devient un jeton aléatoire, rétabli
+  localement dans la réponse.
 - **Dossiers anonymisés** : initiales et employeurs remplacés par leur secteur. La génération est bloquée si un
   courriel, un téléphone ou un nom subsiste.
 - **Sécurité** :
